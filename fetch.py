@@ -288,10 +288,42 @@ def scr(data_sec, pop):
             vals[p] = (o / tot_pref) / (exp[p] / se) * 100
         if len(vals) < MIN_PREFS:
             continue
-        hi = max(vals, key=vals.get)
-        lo = min(vals, key=vals.get)
+        order = sorted(vals, key=vals.get)
+        hi, lo = order[-1], order[0]
+        top5 = sum(vals[p] for p in order[-5:]) / 5
+        low5 = sum(vals[p] for p in order[:5]) / 5
+        if low5 <= 0:
+            continue
         out.append({"code": code, "name": name, "cat": cat, "total": tot_pref, "scr": vals,
-                    "max_pref": hi, "max": vals[hi], "min_pref": lo, "min": vals[lo], "ratio": vals[hi] / vals[lo]})
+                    "max_pref": hi, "max": vals[hi], "min_pref": lo, "min": vals[lo], "ratio": top5 / low5,
+                    "top5": "、".join(order[-1:-6:-1]), "low5": "、".join(order[:5])})
+    return out
+
+
+ADMIN = re.compile(r"加算|入院料|基本料|管理料|体制|診療料|指導料|情報提供|処方箋料|処方料|調剤料|評価料|連携|初診|再診|外来診療|療養費|療養病棟|病棟|入院|医学管理|在宅時|施設入居時|データ提出|料$")
+SOLID = re.compile(r"錠|カプセル|ｶﾌﾟｾﾙ")
+NOT_SOLID = re.compile(r"シロップ|液|注|散|顆粒|ゼリー|細粒|軟膏|クリーム|テープ|パップ|貼付|吸入|点眼|坐剤")
+
+
+def clinical(data_sec):
+    """手術・検査・処置など、医療行為そのものの項目だけ残す（加算・入院料・管理料などの事務的な算定項目を除く）。"""
+    keep = {c for c, v in data_sec["pref"].items() if not ADMIN.search(nk(v[0]))}
+    return {"pref": {c: v for c, v in data_sec["pref"].items() if c in keep},
+            "age": {c: v for c, v in data_sec["age"].items() if c in keep}}
+
+
+def drug_classes(data_sec):
+    """飲み薬の錠剤・カプセルだけを、薬効分類ごとに合計する（銘柄ごとの差＝卸や採用品の違いを消すため）。"""
+    out = {"pref": {}, "age": {}}
+    for kind in ("pref", "age"):
+        for code, (name, cat, vals) in data_sec[kind].items():
+            n = nk(name)
+            if not cat or not SOLID.search(n) or NOT_SOLID.search(n):
+                continue
+            if cat not in out[kind]:
+                out[kind][cat] = [cat, "飲み薬（錠剤・カプセルの錠数）", defaultdict(float)]
+            for k, v in vals.items():
+                out[kind][cat][2][k] += v
     return out
 
 
@@ -302,18 +334,19 @@ def run():
     oc.log("files", len(files))
     data = load_ndb(files)
     pop, pop_url, pop_when = population()
-    ika = scr(data["ika"], pop)
-    drug = scr(data["drug"], pop)
-    oc.check(len(ika) > 100 and len(drug) > 50, "計算できた項目が少なすぎます(医科%d, 薬%d)" % (len(ika), len(drug)))
+    ika = scr(clinical(data["ika"]), pop)
+    drug = scr(drug_classes(data["drug"]), pop)
+    oc.check(len(ika) > 100 and len(drug) > 30, "計算できた項目が少なすぎます(医科%d, 薬%d)" % (len(ika), len(drug)))
     # 検算：補正後の全国の標準化比の中央値は100前後のはず
     import statistics
     med = statistics.median(v for x in ika for v in x["scr"].values())
     oc.check(70 < med < 130, "標準化比の分布が想定外です（中央値%.1f）" % med)
 
     def row(x):
-        return {"name": x["name"], "cat": x["cat"], "ratio": x["ratio"], "max_pref": x["max_pref"], "max": x["max"],
-                "min_pref": x["min_pref"], "min": x["min"], "total": x["total"]}
-    cols = [{"key": "name", "label": "項目", "label_en": "Item"}, {"key": "ratio", "label": "県の差（倍）", "label_en": "Max/min (x)", "type": "num", "fmt": "1", "bar": True},
+        return {"name": x["name"], "cat": x["cat"], "ratio": x["ratio"], "top5": x["top5"], "low5": x["low5"],
+                "max_pref": x["max_pref"], "max": x["max"], "min_pref": x["min_pref"], "min": x["min"], "total": x["total"]}
+    cols = [{"key": "name", "label": "項目", "label_en": "Item"}, {"key": "ratio", "label": "多い5県÷少ない5県（倍）", "label_en": "Top 5 / bottom 5 (x)", "type": "num", "fmt": "1", "bar": True},
+            {"key": "top5", "label": "多い5県", "label_en": "Top 5"}, {"key": "low5", "label": "少ない5県", "label_en": "Bottom 5"},
             {"key": "max_pref", "label": "最も多い県", "label_en": "Highest"}, {"key": "max", "label": "標準化比", "label_en": "Index", "type": "num"},
             {"key": "min_pref", "label": "最も少ない県", "label_en": "Lowest"}, {"key": "min", "label": "標準化比 ", "label_en": "Index ", "type": "num"},
             {"key": "cat", "label": "分類", "label_en": "Category"}, {"key": "total", "label": "全国の件数", "label_en": "Total count", "type": "num"}]
@@ -321,21 +354,21 @@ def run():
     meth = ("%sの『都道府県別』『性・年齢別』の件数と、住民基本台帳の都道府県別・男女別・年齢階級別人口（%s）を使い、"
             "間接法で年齢・男女の構成を補正した標準化比（全国＝100）を計算しました。年齢は85歳以上をまとめています。"
             "全国の件数が%d件以上の項目について、期待件数が%d件以上の県だけで比べ、%d県以上で計算できた項目を載せています。"
-            "県の差＝標準化比が最も高い県 ÷ 最も低い県。都道府県は医療機関の所在地です。" % (period, pop_when, MIN_TOTAL, MIN_EXP, MIN_PREFS))
+            "県の差＝標準化比が高い5県の平均 ÷ 低い5県の平均（1県だけの極端な値に左右されないように）。手術・検査などは、加算・入院料・管理料などの事務的な算定項目を除いています。薬は銘柄ごとではなく、飲み薬の錠剤・カプセルの錠数を薬効分類ごとに合計しました（各分類の上位の品目のみ公表されています）。都道府県は医療機関の所在地です。" % (period, pop_when, MIN_TOTAL, MIN_EXP, MIN_PREFS))
     meth_en = ("Official NDB Open Data (%s, counts by prefecture and by sex/age) combined with resident population by prefecture, sex and age. "
                "Indirectly age- and sex-standardised ratios (national = 100). Max/min = highest prefecture's ratio divided by the lowest. "
                "Prefecture = location of the medical institution." % period.replace("第", "Round ").replace("回NDBオープンデータ", ""))
     R = []
     ik = sorted(ika, key=lambda x: -x["ratio"])
     R.append({"id": "ika", "tab": "手術・検査など", "tab_en": "Procedures", "title": "県によって何倍も違う手術・検査・治療",
-              "title_en": "Procedures with the largest gaps between prefectures", "desc": "年齢構成を補正しても、最も多い県と少ない県で何倍違うか。",
+              "title_en": "Procedures with the largest gaps between prefectures", "desc": "年齢構成を補正しても、多い5県と少ない5県で何倍違うか。",
               "rows": [row(x) for x in ik[:1500]], "columns": cols, "method": meth, "method_en": meth_en,
               "share_label": "name", "share_value": "ratio", "trend": oc.trend(ik, "max_pref", 50, "項目（最も多い県）", "項目")})
     dg = sorted(drug, key=lambda x: -x["ratio"])
-    R.append({"id": "drug", "tab": "薬", "tab_en": "Drugs", "title": "県によって何倍も違う薬の処方",
-              "title_en": "Drugs with the largest gaps between prefectures", "desc": "外来・入院の処方数量。年齢構成を補正済み。",
+    R.append({"id": "drug", "tab": "薬", "tab_en": "Drugs", "title": "県によって何倍も違う薬（飲み薬の錠数・薬効分類別）",
+              "title_en": "Drugs with the largest gaps between prefectures", "desc": "飲み薬の錠剤・カプセルの錠数を薬効分類ごとに合計。年齢構成を補正済み。",
               "rows": [row(x) for x in dg[:1500]], "columns": cols, "method": meth, "method_en": meth_en,
-              "share_label": "name", "share_value": "ratio", "trend": oc.trend(dg, "max_pref", 50, "品目（最も多い県）", "品目")})
+              "share_label": "name", "share_value": "ratio", "trend": oc.trend(dg, "max_pref", 30, "分類（最も多い県）", "分類")})
     ch = []
     for lab, pat in CHUMOKU:
         hits = [x for x in ika + drug if re.search(pat, nk(x["name"]) + " " + nk(x["cat"]))]
@@ -367,17 +400,17 @@ def run():
                           {"key": "top_v", "label": "標準化比", "label_en": "Index", "type": "num"}]})
     top = ch[0]
     meta = {"data_period": period,
-            "headline": "%sは、%sが%sの%.1f倍（年齢構成を補正後）。" % (top["topic"], top["max_pref"], top["min_pref"], top["ratio"]),
-            "headline_en": "%s: %s uses it %.1fx as often as %s, after age adjustment." % (top["name"], top["max_pref"], top["ratio"], top["min_pref"]),
+            "headline": "%sは、多い5県（%s）が少ない5県の%.1f倍（年齢構成を補正後）。" % (top["topic"], top["top5"], top["ratio"]),
+            "headline_en": "%s: the top 5 prefectures use it %.1fx as often as the bottom 5, after age adjustment." % (top["name"], top["ratio"]),
             "stats": [{"label": "比べた手術・検査など", "label_en": "Procedures compared", "value": len(ika), "unit": "項目"},
-                      {"label": "比べた薬", "label_en": "Drugs compared", "value": len(drug), "unit": "品目"},
-                      {"label": "県の差が3倍以上の項目", "label_en": "Items with a 3x+ gap", "value": sum(1 for x in allx if x["ratio"] >= 3), "unit": "項目"}],
+                      {"label": "比べた薬の種類（薬効分類）", "label_en": "Drug classes compared", "value": len(drug), "unit": "分類"},
+                      {"label": "多い5県と少ない5県で2倍以上違う項目", "label_en": "Items with a 2x+ gap", "value": sum(1 for x in allx if x["ratio"] >= 2), "unit": "項目"}],
             "sources": [{"name": period, "org": "厚生労働省", "url": page, "license": "NDBオープンデータ（出典明記で利用可）"},
                         {"name": "住民基本台帳に基づく人口（都道府県別・年齢階級別）", "org": "総務省", "url": pop_url, "license": "政府標準利用規約（第2.0版）"}]}
     search = []
     for x in sorted(allx, key=lambda x: -x["total"])[:3000]:
         s3 = sorted(x["scr"].items(), key=lambda kv: -kv[1])
-        search.append({"n": x["name"], "s": x["cat"], "k": [["県の差", "%.1f倍" % x["ratio"]], ["多い県", "、".join("%s %d" % kv for kv in s3[:3])],
+        search.append({"n": x["name"], "s": x["cat"], "k": [["多い5県÷少ない5県", "%.1f倍" % x["ratio"]], ["多い県", "、".join("%s %d" % kv for kv in s3[:3])],
                                                               ["少ない県", "、".join("%s %d" % kv for kv in s3[-3:])]]})
     for p in oc.PREF:
         mine = sorted((x for x in allx if p in x["scr"]), key=lambda x: -x["scr"][p])
