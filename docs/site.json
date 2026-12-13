@@ -1,0 +1,45 @@
+{
+ "repo": "arai-sarai-data/iryo-chiikisa",
+ "title": "住む県で、受ける医療は何倍違うか",
+ "title_en": "Same Country, Different Medicine",
+ "short": "住む県で、受ける医療は何倍違うか",
+ "short_en": "Same Country, Different Medicine",
+ "tagline": "全国のレセプト（診療報酬明細書）の公式集計から、年齢構成の違いを取り除いたうえで、手術・検査・薬が県によって何倍違うかを並べました。",
+ "tagline_en": "Using Japan's official nationwide claims data and adjusting for age, we show how many times more often a surgery, test or drug is used in one prefecture than another.",
+ "color": "#0c8599",
+ "hashtags": [
+  "医療の地域差",
+  "NDBオープンデータ"
+ ],
+ "langs": [
+  "ja",
+  "en",
+  "zh",
+  "ko",
+  "es"
+ ],
+ "search": {
+  "placeholder": "手術・検査・薬の名前、都道府県で検索",
+  "placeholder_en": "Search"
+ },
+ "about": {
+  "what": "厚生労働省のNDBオープンデータ（全国のレセプトの集計）にある、診療行為と処方薬の『都道府県別』『性・年齢別』の件数を使い、県ごとの年齢・男女の構成の違いを補正した『標準化比（全国＝100）』を計算しています。",
+  "method": "標準化比＝その県の実際の件数 ÷ 全国の性・年齢別の割合をその県の人口構成に当てはめたときの件数 ×100（間接法）。100より大きいと、年齢構成を考えても全国より多いことを示します。県の差＝標準化比が最も高い県 ÷ 最も低い県。",
+  "notes": [
+   "都道府県は患者の住所ではなく、医療機関の所在地です。県外の病院にかかる人が多い県は低めに出ます。",
+   "多い・少ないの良し悪しは示しません。必要な医療が足りない場合も、必要以上に多い場合もありえます。",
+   "NDBオープンデータは件数が少ないところを伏せているため、件数の少ない県・項目は計算から外しています。",
+   "処方薬は各薬効分類の上位の薬だけが公表されています。"
+  ]
+ },
+ "contact": "arai-sarai-data@proton.me",
+ "title_zh": "住在不同的县，接受的医疗相差几倍",
+ "tagline_zh": "根据日本全国医保报销数据的官方统计，在排除年龄结构差异后，比较手术、检查和药物在各县之间相差几倍。",
+ "short_zh": "住在不同的县，接受的医疗相差几倍",
+ "title_ko": "사는 현에 따라 받는 의료는 몇 배 다른가",
+ "tagline_ko": "일본 전국 진료비 청구 데이터의 공식 집계로, 연령 구성 차이를 보정한 뒤 수술·검사·약이 현마다 몇 배 다른지 나열했습니다.",
+ "short_ko": "사는 현에 따라 받는 의료는 몇 배 다른가",
+ "title_es": "Mismo país, distinta medicina",
+ "tagline_es": "Con los datos oficiales de facturación sanitaria de Japón y ajustando por edad, mostramos cuántas veces más se usa una cirugía, prueba o fármaco en una prefectura que en otra.",
+ "short_es": "Mismo país, distinta medicina"
+}
